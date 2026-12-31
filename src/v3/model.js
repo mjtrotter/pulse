@@ -1,19 +1,20 @@
 // Turns what's stored on the phone (day summaries, raw band rows, tags, ECG sessions, cuff readings, labs)
 // into the model the screens draw: one entry per calendar date (the night that ended that morning, and that
 // day's activity), minute-level detail for any night on demand, and today minute by minute.
-import * as db from "../core/db.js?v=20261031205706";
-import { dayOf, toMs } from "../core/time.js?v=20261031205706";
-import { assembleBursts, burstHRV, burstRespiration, irregularity } from "../analytics/ppi.js?v=20261031205706";
-import { detectWorkouts } from "../analytics/workouts.js?v=20261031205706";
-import { hrMaxFor, minuteSteps } from "../analytics/summary.js?v=20261031205706";
-import { stepGoal } from "../analytics/scores.js?v=20261031205706";
-import { ASK_RATE, cleanOther, dateDraw, median, otherKey, triggers } from "./stats.js?v=20261031205706";
-import { chronotype, hrRhythm, nocturnalDip, sri, sriSeries, tempRhythm } from "../analytics/bodyclock.js?v=20261031205706";
-import { cardiacCostSeries, energy, hrrTrend, vo2max, vo2maxUth, weeklyLoad } from "../analytics/fitness.js?v=20261031205706";
-import { apneaRisk, cusumRHR, illnessWatch } from "../analytics/watch.js?v=20261031205706";
-import { bpBand } from "../analytics/bpcal.js?v=20261031205706";
-import { fit as ladderFit } from "../analytics/bpmodel.js?v=20261031205706";
-import { cycles as cycleList, cyclePrompt, cycleStatus, detectShifts, perimenopause } from "../analytics/cycle.js?v=20261031205706";
+import * as db from "../core/db.js?v=20261230205109";
+import { dayOf, toMs } from "../core/time.js?v=20261230205109";
+import { assembleBursts, burstHRV, burstRespiration, irregularity } from "../analytics/ppi.js?v=20261230205109";
+import { detectWorkouts } from "../analytics/workouts.js?v=20261230205109";
+import { hrMaxFor, minuteSteps } from "../analytics/summary.js?v=20261230205109";
+import { stepGoal } from "../analytics/scores.js?v=20261230205109";
+import { ASK_RATE, cleanOther, dateDraw, median, otherKey, triggers } from "./stats.js?v=20261230205109";
+import { chronotype, hrRhythm, nocturnalDip, sri, sriSeries, tempRhythm } from "../analytics/bodyclock.js?v=20261230205109";
+import { cardiacCostSeries, energy, hrrTrend, vo2max, vo2maxUth, weeklyLoad } from "../analytics/fitness.js?v=20261230205109";
+import { apneaRisk, cusumRHR, illnessWatch } from "../analytics/watch.js?v=20261230205109";
+import { bpBand } from "../analytics/bpcal.js?v=20261230205109";
+import { fit as ladderFit } from "../analytics/bpmodel.js?v=20261230205109";
+import { clean, onWrist, wornCheck } from "../analytics/worn.js?v=20261230205109";
+import { cycles as cycleList, cyclePrompt, cycleStatus, detectShifts, perimenopause } from "../analytics/cycle.js?v=20261230205109";
 
 const DAYMS = 864e5;
 const addDays = (date, n) => { const d = new Date(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10) + n); return dayOf(d); };
@@ -31,6 +32,7 @@ export async function buildModel(store, profile) {
   const first = sums.length ? sums[0].date : today;
   const hist = [];
   for (let d = first; d <= today; d = addDays(d, 1)) hist.push(entry(byDate.get(d), d, today));
+  clean(hist, hrMaxFor(profile)); // days barely worn, brisk minutes nobody measured, two ways of measuring HRV (analytics/worn.js)
   // Temperature deviation vs your prior nights (°C), and the previous day's steps and late workouts.
   hist.forEach((h, i) => {
     const prev = hist[i - 1];
@@ -78,7 +80,7 @@ export async function buildModel(store, profile) {
     h.sri7 = sriBy.get(h.date) ?? null;
     h.dipPct = sm ? nocturnalDip(sm)?.dipPct ?? null : null;
     h.cvhrIndex = sm?.night?.cvhr?.index ?? null;
-    h.ccost = sm?.day?.cardiac_cost?.bpmPer100spm ?? null;
+    h.ccost = h.worn === false ? null : sm?.day?.cardiac_cost?.bpmPer100spm ?? null;
     h.stageHr = sm?.night?.stage_hr ?? null;
   }
   const L = hist.length - 1;
@@ -137,8 +139,7 @@ function entry(s, date, today) {
   h.rec = sc.recovery?.ready ? sc.recovery.score : null; h.recParts = sc.recovery?.parts ?? []; h.recNights = sc.recovery?.nights ?? 0; h.recNeed = sc.recovery?.need ?? 5;
   h.illness = sc.illness ?? null;
   h.steps = day?.steps ?? null; h.moveH = day?.activity?.active_hours ?? null; h.dayHr = day?.hr_mean_awake ?? null; h.workouts = day?.workouts ?? [];
-  const wMin = (day?.workouts ?? []).reduce((a, w) => a + w.minutes, 0);
-  h.mvpa = day ? Math.round(Math.max(day.activity?.mvpa_min ?? 0, wMin)) : null;
+  h.mvpa = null; // worked out in clean(): it leans on the days before
   h.lightAct = day?.activity?.light_min ?? null;
   h.trimp = day?.trimp ?? null;
   h.hourlySteps = day?.activity?.hourly ?? null; h.wear = day?.wear_min ?? null;
@@ -213,8 +214,8 @@ export async function nightDetail(store, h) {
 async function todayData(store, profile, hist, band, workoutTags) {
   const date = dayOf(), now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
   const L = hist.length - 1, h = hist[L];
-  const [hrRows, act, spo2Rows, tempRows, hrvRows, ppiRows] = await Promise.all(["hr", "activity", "spo2", "temp", "hrv_vendor", "ppi"].map((st) => db.range(store, st, `${date} 00:00:00`, `${date} 23:59:59`)));
-  const daily = (await db.all(store, "daily")).filter((r) => r.date === date).sort((a, b) => (b.steps ?? 0) - (a.steps ?? 0))[0];
+  const [hrAll, act, spo2Rows, tempRows, hrvRows, ppiRows] = await Promise.all(["hr", "activity", "spo2", "temp", "hrv_vendor", "ppi"].map((st) => db.range(store, st, `${date} 00:00:00`, `${date} 23:59:59`)));
+  const hrRows = onWrist(hrAll, tempRows), daily = (await db.all(store, "daily")).filter((r) => r.date === date).sort((a, b) => (b.steps ?? 0) - (a.steps ?? 0))[0];
   let wake = h.wakeT && h.wakeT.slice(0, 10) === date ? minOfDay(h.wakeT) : null;
   if (wake == null) { const firstHr = hrRows.find((r) => minOfDay(r.t) >= 300); wake = firstHr ? minOfDay(firstHr.t) : 7 * 60; }
   wake = Math.min(Math.floor(wake), nowMin - 1);
@@ -236,8 +237,9 @@ async function todayData(store, profile, hist, band, workoutTags) {
       kind: spm >= 60 ? (spm >= 140 ? "run" : "walk") : null, tag, trimp: w.trimp ?? 0, hrr60: w.hrr60,
       zone: [seg.filter((v) => v < hrr60).length, seg.filter((v) => v >= hrr60).length] };
   });
-  const inSession = (k) => sessions.some((s) => wake + k >= s.a && wake + k < s.b);
-  const brisk = stepsMin.map((v, k) => v >= 100 || (inSession(k) && (hr[k] ?? 0) >= hrr40));
+  // Only a session whose own average reached 40% of reserve makes its minutes brisk (as brisk_min does for past days).
+  const inSession = (k) => sessions.some((s) => wake + k >= s.a && wake + k < s.b), hard = (k) => sessions.some((s) => wake + k >= s.a && wake + k < s.b && (s.avg ?? 0) >= hrr40);
+  const brisk = stepsMin.map((v, k) => v >= 100 || (hard(k) && (hr[k] ?? 0) >= hrr40));
   const light = stepsMin.map((v, k) => !brisk[k] && v >= 60);
   const hourly = new Array(24).fill(0);
   for (const [m, v] of mins) hourly[Math.floor(m / 60)] += v;
@@ -255,13 +257,13 @@ async function todayData(store, profile, hist, band, workoutTags) {
   const vals = hr.filter((v) => v != null);
   const en = energy(profile, { hrRows: hrRows, minuteSteps: mins, date, rhr: rest, hrmax: hrMax });
   // Daytime spot readings (since waking) and the latest of each, for the "Right now" grid.
-  const aw = (t) => minOfDay(t) >= wake;
+  const aw = (t) => minOfDay(t) >= wake, on = wornCheck(hrRows.map((r) => r.t)); // on: not taken on the bedside table
   const vit = {
-    spo2: spo2Rows.filter((r) => aw(r.t) && r.pct >= 70 && r.pct <= 100).map((r) => ({ m: minOfDay(r.t), v: r.pct, t: r.t })),
-    temp: tempRows.filter((r) => aw(r.t) && r.c > 25 && r.c < 42).map((r) => ({ m: minOfDay(r.t), v: r.c, t: r.t })),
-    hrv: hrvRows.filter((r) => aw(r.t) && r.hrv_ms > 0 && r.hr > 0).map((r) => ({ m: minOfDay(r.t), v: r.hrv_ms, t: r.t })),
-    stress: hrvRows.filter((r) => aw(r.t) && r.stress > 0 && r.hr > 0).map((r) => ({ m: minOfDay(r.t), v: r.stress, t: r.t })),
-    br: assembleBursts(ppiRows.filter((r) => aw(r.t))).map((b) => ({ m: minOfDay(b.t), v: burstRespiration(b.ppi)?.rate ?? null, t: b.t })).filter((z) => z.v != null),
+    spo2: spo2Rows.filter((r) => aw(r.t) && on(r.t) && r.pct >= 70 && r.pct <= 100).map((r) => ({ m: minOfDay(r.t), v: r.pct, t: r.t })),
+    temp: tempRows.filter((r) => aw(r.t) && on(r.t) && r.c > 25 && r.c < 42).map((r) => ({ m: minOfDay(r.t), v: r.c, t: r.t })),
+    hrv: hrvRows.filter((r) => aw(r.t) && on(r.t) && r.hrv_ms > 0 && r.hr > 0).map((r) => ({ m: minOfDay(r.t), v: r.hrv_ms, t: r.t })),
+    stress: hrvRows.filter((r) => aw(r.t) && on(r.t) && r.stress > 0 && r.hr > 0).map((r) => ({ m: minOfDay(r.t), v: r.stress, t: r.t })),
+    br: assembleBursts(ppiRows.filter((r) => aw(r.t) && on(r.t))).map((b) => ({ m: minOfDay(b.t), v: burstRespiration(b.ppi)?.rate ?? null, t: b.t })).filter((z) => z.v != null),
   };
   const latestOf = (k) => (vit[k].length ? vit[k][vit[k].length - 1] : null);
   const usualTempByHour = Array.from({ length: 24 }, (_, hh) => { const v = hist.slice(Math.max(0, L - 28), L).map((z) => z.tempHourly?.[hh]).filter((x) => x != null); return v.length >= 3 ? median(v) : null; });

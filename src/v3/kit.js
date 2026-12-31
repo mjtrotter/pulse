@@ -1,13 +1,13 @@
 // Shared UI state, formatting, SVG helpers and the components every tab uses (header, gauge, minis,
 // montage, tiles, scrubbable charts). Screens are HTML strings; every piece of user-entered text goes
 // through esc().
-import { isUS, tempUnit } from "../core/units.js?v=20261031205706";
-import { clamp, median } from "./stats.js?v=20261031205706";
+import { isUS, tempUnit } from "../core/units.js?v=20261230205109";
+import { clamp, median } from "./stats.js?v=20261230205109";
 
 /** UI state that survives re-renders. */
 export const st = {
   tab: "today", sel: null, view: "now", agg: "90", split: false, showTags: true, hrvTab: "time", ecgStart: 0, horizon: "10",
-  ecgMetric: "rmssd", bpAgg: "7", tagg: "90", ttopic: "overview", allRecs: false, draft: new Set(), open: new Set(), whatIf: { sbp: null, tc: null }, recOpen: null,
+  ecgMetric: "rmssd", bpAgg: "7", tagg: "90", allRecs: false, draft: new Set(), open: new Set(), whatIf: { sbp: null, tc: null }, recOpen: null,
 };
 /** The derived data for the current render (filled by app.js before each render). */
 export const D = {};
@@ -84,7 +84,7 @@ export function scrubbable(id, W0, H0, body, pts, idle, cls = "") {
 
 // ---------- components ----------
 export function header(lbl, title, right = "") {
-  return `<div class="hd rise" style="--i:0"><div><div class="lbl">${lbl}</div><h1>${title}</h1></div>${right}</div>`;
+  return `<div class="hd rise" style="--i:0"><div>${lbl ? `<div class="lbl">${lbl}</div>` : ""}<h1>${title}</h1></div>${right}</div>`;
 }
 /** The connection chip in the header: tap to connect or sync. */
 export function syncChip(ctx) {

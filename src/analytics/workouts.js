@@ -3,7 +3,7 @@
 // pauses of up to 5 minutes (a red light, a rest between sets) don't split them.
 // Heart-rate recovery: HR over the bout's last 10 s minus HR 60 s / 120 s later (Cole 1999 style;
 // informal protocol, so it's tracked against your own typical drop, never a clinical cutoff).
-import { hrWindow, zonesAndLoad } from "./metrics.js?v=20261031205706";
+import { hrWindow, zonesAndLoad } from "./metrics.js?v=20261230205109";
 
 const ms = (t) => Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10), +t.slice(11, 13), +t.slice(14, 16), +t.slice(17, 19));
 const fmt = (m) => new Date(m).toISOString().slice(0, 19).replace("T", " ");
@@ -36,7 +36,12 @@ export function detectWorkouts(samples, hrRest, hrMax, { frac = 0.4, minMinutes 
       return best?.[1] ?? null;
     };
     const h60 = at(60), h120 = at(120);
-    out.push({ start: s0, end: fmt(b.last), minutes, mean: win?.mean ?? null, peak: b.peak, trimp: load.trimp,
+    // Minutes whose own average reached the threshold; none when the bout as a whole didn't (a heart rate that keeps touching
+    // the line while cooking or carrying is not brisk exercise).
+    const per = new Map();
+    for (const p of pts) if (p[0] >= b.first && p[0] <= b.last) { const k = Math.floor(p[0] / 60e3), e = per.get(k) ?? [0, 0]; e[0] += p[1]; e[1]++; per.set(k, e); }
+    const brisk_min = (win?.mean ?? 0) >= thr ? [...per.values()].filter(([sum, n]) => sum / n >= thr).length : 0;
+    out.push({ start: s0, end: fmt(b.last), minutes, mean: win?.mean ?? null, peak: b.peak, trimp: load.trimp, brisk_min,
       hrr60: h60 != null ? hrEnd - h60 : null, hrr120: h120 != null ? hrEnd - h120 : null });
   }
   return out;

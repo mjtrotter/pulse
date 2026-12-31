@@ -2,8 +2,8 @@
 // cycle day and phase, the retrospective temperature shift (ovulation confirmed after the fact), estimated
 // fertile window and next period, cycle history and perimenopause staging. Estimates only; never
 // contraception-grade.
-import { tempC } from "../core/units.js?v=20261031205706";
-import { css, D, dname, esc, MON, S, sc, smooth, st, tUnit } from "./kit.js?v=20261031205706";
+import { tempC } from "../core/units.js?v=20261230205109";
+import { css, D, dname, esc, MON, S, sc, smooth, st, tUnit } from "./kit.js?v=20261230205109";
 
 const PHASE = { period: ["Period", "--bad"], follicular: ["Follicular", "--breath"], fertile: ["Fertile window (estimate)", "--act"], luteal: ["Luteal", "--sleep"], late: ["Period late", "--watch"], unknown: ["Log a period to start", "--ink3"] };
 const dt = (s) => new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
@@ -12,13 +12,12 @@ const days = (a, b) => Math.round((dt(b) - dt(a)) / 864e5);
 
 export const cycleOn = () => D.profile?.sex === "female";
 
-/** The Right now tile. */
-export function cycleTile() {
+/** The cycle's line on Live, under the readings. */
+export function cycleLine() {
   const c = D.cycle;
   if (!c) return "";
   const s = c.status, [label, color] = PHASE[s?.phase ?? "unknown"];
-  const sub = s?.cycleDay ? `${label.toLowerCase()}${s.nextPeriod ? ` · period ~${short(s.nextPeriod.date)}` : ""}` : "tap to log your last period";
-  return `<div class="card vital tap rise" style="--i:9;--tint:${css(color)}" data-cycle><div class="v-h"><i></i>Cycle</div><div class="v-v">${s?.cycleDay ? `Day ${s.cycleDay}` : "—"}<small></small></div><div class="v-s">${sub}</div><div class="v-sp">${miniRing(s, c.stats)}</div></div>`;
+  return `<button type="button" class="vr" data-cycle><span class="vr-n"><em><i style="background:${css(color)}"></i>Cycle</em><b>${s?.cycleDay ? `Day ${s.cycleDay}` : "—"}</b></span><span class="vr-c">${miniRing(s, c.stats)}</span><span class="vr-s">${s?.cycleDay ? `${label.toLowerCase()}${s.nextPeriod ? ` · period ~${short(s.nextPeriod.date)}` : ""}` : "tap to log your last period"}</span></button>`;
 }
 const openStart = () => (D.cycle?.periods ?? []).filter((p) => !p.end).pop()?.start ?? "";
 /** Trigger-based prompt (only when a start is due or a period has been open a while). */
@@ -35,7 +34,7 @@ function miniRing(s, stats) {
   let body = `<rect x="4" y="10" width="${W0 - 8}" height="6" rx="3" fill="${css("--track")}"/>` + seg(1, 5, "--bad");
   if (s?.fertileWindow && s.cycleDay) { const f0 = s.cycleDay + days(D.latest.date, s.fertileWindow.start), f1 = s.cycleDay + days(D.latest.date, s.fertileWindow.end); body += seg(f0, f1 + 1, "--act", 0.7); }
   if (s?.cycleDay) body += `<circle cx="${x(Math.min(L, s.cycleDay)).toFixed(1)}" cy="13" r="5" fill="${css("--ink")}" stroke="${css("--bg")}" stroke-width="2"/>`;
-  return S(W0, H, body);
+  return S(W0, H, body, 'class="cyc"');
 }
 
 function ring(s, stats) {

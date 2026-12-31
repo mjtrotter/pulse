@@ -1,12 +1,12 @@
 // Advanced groups on the Trends tab: illness & apnea watch, body clock, heart fitness, energy, the
 // experimental cuff-calibrated BP estimate, and metabolic context from labs. Every row states how solid it
 // is; experimental ones carry a badge. Rows open a drill-down (daily series) or an explanation sheet.
-import { derived } from "../analytics/labs.js?v=20261031205706";
-import { mean, ols } from "./stats.js?v=20261031205706";
-import { ampm, clock, D, esc, sign } from "./kit.js?v=20261031205706";
-import { bmiOf, latestLabs } from "./labsui.js?v=20261031205706";
-import { cycleRow } from "./cycleui.js?v=20261031205706";
-import { bandDip } from "./bpui.js?v=20261031205706";
+import { derived } from "../analytics/labs.js?v=20261230205109";
+import { mean, ols } from "./stats.js?v=20261230205109";
+import { ampm, clock, D, esc, sign } from "./kit.js?v=20261230205109";
+import { bmiOf, latestLabs } from "./labsui.js?v=20261230205109";
+import { cycleRow } from "./cycleui.js?v=20261230205109";
+import { bandDip } from "./bpui.js?v=20261230205109";
 
 const XP = `<span class="xp">experimental</span>`;
 const INFO = (k) => `<button class="xi" data-explain="${k}" aria-label="How to read this">i</button>`;
@@ -76,7 +76,7 @@ function bpCard(A) {
     ? `The band's own estimate, calibrated to ${n} cuff reading${n > 1 ? "s" : ""}${v?.n ? `; on readings it hadn't seen it missed your cuff by ${v.sys.cal.toFixed(1)} mmHg systolic (${v.sys.raw.toFixed(1)} as measured)` : ""}. A trend between cuff readings, not a diagnosis (AHA); your cuff sets the category.`
     : "As the band measured it, not yet calibrated. Log a cuff reading while wearing the band and Pulse learns how far off it runs for you." }));
   const dd = bandDip(7);
-  if (dd && !dd.need) rows.push(row({ explain: "bpdip", label: "Estimated night-time BP dip", value: dd.sys.toFixed(0), unit: "%", xp: true, text: `Asleep vs awake on the band's calibrated line, last 7 days (${Math.round(dd.daySys)} awake, ${Math.round(dd.nightSys)} asleep). Blood pressure normally falls 10–20% at night; this is a model estimate, not an ambulatory reading.` }));
+  if (dd && !dd.need && n) rows.push(row({ explain: "bpdip", label: "Estimated night-time BP dip", value: dd.sys.toFixed(0), unit: "%", xp: true, text: `Asleep vs awake on the band's calibrated line, last 7 days (${Math.round(dd.daySys)} awake, ${Math.round(dd.nightSys)} asleep). Blood pressure normally falls 10–20% at night; this is a model estimate, not an ambulatory reading.` }));
   return card(rows);
 }
 

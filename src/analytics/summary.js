@@ -3,14 +3,15 @@
 //   day:   activity and heart-rate load over D (00:00-24:00)
 //   scores: Sleep / Recovery / Activity (analytics/scores.js), filled by scoreDays()
 // Trends and scores read these, never months of raw 5-s heart rate.
-import { hrmaxTanaka, zonesAndLoad } from "./metrics.js?v=20261031205706";
-import { detectWorkouts } from "./workouts.js?v=20261031205706";
-import { nightSleep } from "./sleep.js?v=20261031205706";
-import { sleepingBandHRV, sleepingHR, sleepingSpO2, sleepingTemp } from "./overnight.js?v=20261031205706";
-import { nightPPI, nightRespiration } from "./ppi.js?v=20261031205706";
-import { median } from "./baseline.js?v=20261031205706";
-import { cvhr } from "./watch.js?v=20261031205706";
-import { cardiacCost, hrByStage } from "./fitness.js?v=20261031205706";
+import { hrmaxTanaka, zonesAndLoad } from "./metrics.js?v=20261230205109";
+import { detectWorkouts } from "./workouts.js?v=20261230205109";
+import { nightSleep } from "./sleep.js?v=20261230205109";
+import { sleepingBandHRV, sleepingHR, sleepingSpO2, sleepingTemp } from "./overnight.js?v=20261230205109";
+import { nightPPI, nightRespiration } from "./ppi.js?v=20261230205109";
+import { median } from "./baseline.js?v=20261230205109";
+import { cvhr } from "./watch.js?v=20261230205109";
+import { cardiacCost, hrByStage } from "./fitness.js?v=20261230205109";
+import { onWrist, wornCheck } from "./worn.js?v=20261230205109";
 
 export const SUMMARY_VERSION = 7; // bump to force a rebuild when the definitions change
 
@@ -68,6 +69,8 @@ export function computeDay(data, date, profile = {}, ctx = {}) {
   const act = (data.activity ?? []).filter((r) => r.t >= d0 && r.t <= d1);
   const wake = out.night?.sleep?.wake ?? `${date} 07:00:00`;
   const awake = dayHr.filter(([t]) => t >= wake);
+  const worn = wornCheck(dayHr.map(([t]) => t)); // oxygen and temperature taken on the bedside table are not yours
+  const day = { ...data, spo2: data.spo2.filter((r) => worn(r.t)), temp: data.temp.filter((r) => worn(r.t)) };
   const hrMax = hrMaxFor(profile);
   const rest = out.night?.hr?.rhr ?? ctx.restHint ?? null;
   let load = null, bouts = [];
@@ -90,9 +93,9 @@ export function computeDay(data, date, profile = {}, ctx = {}) {
       zone_minutes: load?.zone_minutes ?? null, trimp: load?.trimp ?? null,
       workouts: bouts,
       activity: act.length ? activityStats(act) : null,
-      vitals: dayVitals(data, wake, d1),
+      vitals: dayVitals(day, wake, d1),
       cardiac_cost: compactCost(rest != null && act.length ? cardiacCost(data.hr.filter((r) => r.t >= d0 && r.t <= d1), minuteSteps(act), date, rest) : null),
-      temp_hourly: hourlyValues(data.temp.filter((r) => r.t >= d0 && r.t <= d1 && r.c > 25 && r.c < 42).map((r) => [r.t, r.c])),
+      temp_hourly: hourlyValues(day.temp.filter((r) => r.t >= d0 && r.t <= d1 && r.c > 25 && r.c < 42).map((r) => [r.t, r.c])),
     };
   }
   return out;
@@ -214,7 +217,7 @@ export async function loadDay(store, dbm, date) {
   const [hr, sleep, spo2, temp, hrv, activity, ppi] = await Promise.all(
     ["hr", "sleep", "spo2", "temp", "hrv_vendor", "activity", "ppi"].map((s) => dbm.range(store, s, a, b)));
   const daily = (await dbm.all(store, "daily")).filter((r) => r.date === date);
-  return { hr, sleep, spo2, temp, hrv, activity, daily, ppi };
+  return { hr: onWrist(hr, temp), sleep, spo2, temp, hrv, activity, daily, ppi };
 }
 
 /** Recompute summaries for `dates` (Set or array of "YYYY-MM-DD"), then rescore. */

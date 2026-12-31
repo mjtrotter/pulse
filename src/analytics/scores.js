@@ -1,8 +1,8 @@
 // Daily scores. Each returns {score 0-100, parts: [{key, label, value, points, max, note}], ready}
 // so the UI can show exactly what went into it. Weights are ours and stated; inputs are the
 // robust parts of the band's data (timing, duration, continuity, resting HR, temperature).
-import { baseline, clamp, median, z } from "./baseline.js?v=20261031205706";
-import { circularStats, clockDiff, sleepNeed } from "./sleep.js?v=20261031205706";
+import { baseline, clamp, median, z } from "./baseline.js?v=20261230205109";
+import { circularStats, clockDiff, sleepNeed } from "./sleep.js?v=20261230205109";
 
 const prevDay = (date) => new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10) - 1)).toISOString().slice(0, 10);
 const part = (key, label, frac, max, value, note) => ({ key, label, value, points: Math.round(frac * max), max, frac, note });
@@ -55,8 +55,10 @@ export function recoveryScore(night, prior, sleep) {
   if (!night) return null;
   const nightsWith = (f) => prior.map(f).filter((x) => x != null);
   const bRhr = baseline(nightsWith((p) => p.night?.hr?.rhr), { minN: 5, minSpread: 1.5 });
-  // Overnight HRV: our own RMSSD from the band's pulse intervals when available, else the band's estimate.
-  const lnHrv = (n) => n?.ppi?.ln_rmssd ?? (n?.hrv?.median > 0 ? Math.log(n.hrv.median) : null);
+  // Overnight HRV: our own RMSSD from the band's pulse intervals, else the band's estimate; tonight is only ever compared
+  // with nights measured the same way (the two run a few ms apart, which read as a change on the day the method changed).
+  const ways = [(n) => n?.ppi?.ln_rmssd ?? null, (n) => (n?.hrv?.median > 0 ? Math.log(n.hrv.median) : null)];
+  const lnHrv = ways.find((f) => f(night) != null && nightsWith((p) => f(p.night)).length >= 5) ?? ways[0];
   const bHrv = baseline(nightsWith((p) => lnHrv(p.night)), { minN: 5, minSpread: 0.05 });
   const bTemp = baseline(nightsWith((p) => p.night?.temp?.median), { minN: 5, minSpread: 0.15 });
   const n = Math.max(bRhr?.n ?? 0, bTemp?.n ?? 0);
@@ -94,7 +96,7 @@ export function activityScore(day, profile = {}) {
   if (!day) return null;
   const goal = profile.step_goal || stepGoal(profile.age ?? 40);
   const steps = day.steps ?? 0;
-  const workoutMin = (day.workouts ?? []).reduce((s, w) => s + w.minutes, 0);
+  const workoutMin = (day.workouts ?? []).reduce((s, w) => s + (w.brisk_min ?? w.minutes), 0);
   const mvpa = Math.max(day.activity?.mvpa_min ?? 0, workoutMin);
   const parts = [
     part("steps", "Steps", clamp(steps / goal), 60, steps, `Goal ${goal.toLocaleString()} for your age`),

@@ -23,7 +23,7 @@ export function usualRange(values, minN = MIN_USUAL) {
   const v = nums(values).slice(-28);
   if (v.length < minN) return null;
   const m = median(v), s = sd(v) ?? 0;
-  return { lo: m - s, hi: m + s, center: m, sd: s, n: v.length };
+  return { lo: Math.max(Math.min(...v), m - s), hi: Math.min(Math.max(...v), m + s), center: m, sd: s, n: v.length }; // never outside what was measured
 }
 
 /** (Weighted) least squares with standard errors. X rows include the intercept. Weights are inverse

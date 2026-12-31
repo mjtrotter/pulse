@@ -1,27 +1,27 @@
 // Pulse v3 shell: boot, band connection and sync, the four tabs (Today, Night, Measure, Profile), the
 // full-screen drill-down, sheets, and every tap. Screens are rendered from the model in v3/model.js.
-import { Band } from "./core/ble.js?v=20261031205706";
-import * as db from "./core/db.js?v=20261031205706";
-import { DEFAULT_SCHEDULE, syncBand } from "./core/sync.js?v=20261031205706";
-import { stamp } from "./core/time.js?v=20261031205706";
-import { ftInToCm, isUS, lbToKg, setUnits } from "./core/units.js?v=20261031205706";
-import { ensureSummaries, recomputeDays } from "./analytics/summary.js?v=20261031205706";
-import { scoreDays } from "./analytics/scores.js?v=20261031205706";
-import { mergeLabPanel } from "./analytics/labs.js?v=20261031205706";
-import { apply, bandAt, calibrateAt } from "./analytics/bpcal.js?v=20261031205706";
-import { buildModel } from "./v3/model.js?v=20261031205706";
-import { cleanOther, OTHER, otherKey } from "./v3/stats.js?v=20261031205706";
-import { D, SCRUB, css, esc, relMin, resetUid, root, st, stateOf } from "./v3/kit.js?v=20261031205706";
-import { drill, M } from "./v3/drill.js?v=20261031205706";
-import { today } from "./v3/today.js?v=20261031205706";
-import { night } from "./v3/night.js?v=20261031205706";
-import { trends } from "./v3/trends.js?v=20261031205706";
-import { analyze, analyzed, current, ecgOverview, ecgTrace, hrvPanel, liveView, measure, recView, runRecording } from "./v3/measure.js?v=20261031205706";
-import { onboarding, profile, sheet } from "./v3/profile.js?v=20261031205706";
-import { labReviewSheet, normKey, preventCard } from "./v3/labsui.js?v=20261031205706";
-import { advSheet } from "./v3/advanced.js?v=20261031205706";
-import { explainSheet } from "./v3/explain.js?v=20261031205706";
-import { cycleView } from "./v3/cycleui.js?v=20261031205706";
+import { Band } from "./core/ble.js?v=20261230205109";
+import * as db from "./core/db.js?v=20261230205109";
+import { DEFAULT_SCHEDULE, syncBand } from "./core/sync.js?v=20261230205109";
+import { stamp } from "./core/time.js?v=20261230205109";
+import { ftInToCm, isUS, lbToKg, setUnits } from "./core/units.js?v=20261230205109";
+import { ensureSummaries, recomputeDays } from "./analytics/summary.js?v=20261230205109";
+import { scoreDays } from "./analytics/scores.js?v=20261230205109";
+import { mergeLabPanel } from "./analytics/labs.js?v=20261230205109";
+import { apply, bandAt, calibrateAt } from "./analytics/bpcal.js?v=20261230205109";
+import { buildModel } from "./v3/model.js?v=20261230205109";
+import { cleanOther, OTHER, otherKey } from "./v3/stats.js?v=20261230205109";
+import { D, SCRUB, css, esc, relMin, resetUid, root, st, stateOf } from "./v3/kit.js?v=20261230205109";
+import { drill, M } from "./v3/drill.js?v=20261230205109";
+import { phoneLive, phoneSleep, phoneTrends } from "./v3/phoneui.js?v=20261230205109";
+import { PAGES as PAGE_CSS, PHONE as PHONE_CSS } from "./v3/viewcss.js?v=20261230205109";
+import { recentNow } from "./v3/recent.js?v=20261230205109";
+import { analyze, analyzed, current, ecgOverview, ecgTrace, hrvPanel, liveView, measure, recView, runRecording } from "./v3/measure.js?v=20261230205109";
+import { onboarding, profile, sheet } from "./v3/profile.js?v=20261230205109";
+import { labReviewSheet, normKey, preventCard } from "./v3/labsui.js?v=20261230205109";
+import { advSheet } from "./v3/advanced.js?v=20261230205109";
+import { explainSheet } from "./v3/explain.js?v=20261230205109";
+import { cycleView } from "./v3/cycleui.js?v=20261230205109";
 
 const params = new URLSearchParams(location.search);
 const DEMO = params.has("demo");
@@ -179,6 +179,7 @@ async function prepare() {
   D.H = m.hist.slice(0, D.i + 1); D.last = m.hist[D.i];
   D.nt = D.last?.hasNight ? await m.night(D.i) : null;
   D.syncText = syncText(); D.connected = !!ctx.band?.connected;
+  if (st.tab === "today") ctx.recent = m.recent ??= await recentNow(ctx.store).catch((e) => { ctx.log(`Last 24 hours: ${e.message}`, true); return null; });
   if (st.tab === "profile") { D.counts = await db.counts(ctx.store); D.schedule = await db.getSetting(ctx.store, "schedule"); }
 }
 
@@ -196,12 +197,11 @@ async function render(anim = true) {
   const app = $("#app");
   app.classList.toggle("still", !anim);
   let html = "";
-  try { html = st.tab === "today" ? today(ctx) : st.tab === "night" ? night(ctx) : st.tab === "trends" ? trends(ctx) : st.tab === "measure" ? measure(ctx) : profile(ctx); }
+  try { html = st.tab === "today" ? phoneLive(ctx) : st.tab === "night" ? phoneSleep(ctx) : st.tab === "trends" ? phoneTrends(ctx) : st.tab === "measure" ? measure(ctx) : profile(ctx); }
   catch (e) { console.error(e); ctx.log(`Screen error: ${e.message}`, true); html = `<div class="card"><b>Something went wrong</b><p class="note">${esc(e.message)}</p></div>`; }
   app.innerHTML = html;
   $("#tabbar").hidden = false;
   for (const b of document.querySelectorAll(".tabbar [data-tab]")) b.classList.toggle("on", b.dataset.tab === st.tab);
-  if (st.tab === "night") { const on = $(".nd.on"), s = $("#nstrip"); if (on && s) s.scrollLeft = on.offsetLeft - s.clientWidth + on.clientWidth + 8; }
   if (st.tab === "measure") pump();
   sweep(); countUp(app);
 }
@@ -379,7 +379,7 @@ function pickLabPdf() {
     const file = inp.files[0]; if (!file) return;
     toast("Reading the report…", 15000);
     try {
-      const { importLabPdf } = await import("./labs/pdfimport.js?v=20261031205706");
+      const { importLabPdf } = await import("./labs/pdfimport.js?v=20261230205109");
       st.labDraft = await importLabPdf(await file.arrayBuffer());
       document.querySelector(".toast")?.remove();
       showSheet("labreview");
@@ -496,7 +496,6 @@ document.addEventListener("click", async (e) => {
   if (on("[data-allevents]")) { st.allEvents = !st.allEvents; await stay(); return; }
   const ex = on("[data-expand]"); if (ex) { const id = ex.dataset.expand; st.open.has(id) ? st.open.delete(id) : st.open.add(id); await stay(); return; }
   const tg = on("[data-tagg]"); if (tg) { st.tagg = tg.dataset.tagg; await stay(); return; }
-  const tt = on("[data-ttopic]"); if (tt) { st.ttopic = tt.dataset.ttopic; await render(); scrollTo(0, 0); return; }
   const o = on("[data-open]"); if (o && M[o.dataset.open]) { openModal(o, "drill", o.dataset.open); if (o.dataset.openview) { st.view = o.dataset.openview; redrawModal(); } }
 });
 
@@ -657,11 +656,13 @@ async function prune() {
 }
 
 async function main() {
+  document.body.classList.add("phone", "pages");
+  const look = document.createElement("style"); look.textContent = PAGE_CSS + PHONE_CSS; document.head.append(look);
   ctx.store = await db.open(DB);
   if (DEMO) {
     document.body.classList.add("demo");
     if (!(await db.getSetting(ctx.store, "profile"))) await db.setSetting(ctx.store, "profile", { name: "Alex", age: 58, sex: "male", height: 178, weight: 89, units: "us", onboarded: true });
-    const { seedDemo } = await import("./demo.js?v=20261031205706");
+    const { seedDemo } = await import("./demo.js?v=20261230205109");
     if (await seedDemo(ctx.store)) ctx.log("Demo data created");
     if (!(await db.getSetting(ctx.store, "labs"))) await db.setSetting(ctx.store, "labs", [
       { date: "2026-02-10", source: "demo", v: { tc: 238, ldl: 161, hdl: 41, tg: 212, glucose: 104, insulin: 12.8, a1c: 5.6, hscrp: 1.6, egfr: 84, apob: 118, alt: 31, tsh: 2.1, vitd: 24 } },
